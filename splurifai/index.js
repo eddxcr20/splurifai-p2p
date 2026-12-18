@@ -218,4 +218,9 @@ async function status(args) {
   return { phase: answer?.phase ?? "ready", provider: { name: null }, progress: null, queuePosition: null, waitSeconds: null };
 }
 
-export default { offers, open, status, serve };
+async function cancel(args) {
+  parts(args?.offerId);
+  return null;
+}
+
+export default { offers, open, status, cancel, serve };
