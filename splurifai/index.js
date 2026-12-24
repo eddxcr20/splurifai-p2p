@@ -57,7 +57,7 @@ async function audioFiles() {
 async function sharedWithFriends(song) {
   const artists = (song.artists ?? []).filter((artist) => normal(artist) !== "");
   if (artists.length === 0) return [];
-  return host.files.linked({ title: song.title, artists });
+  return host.files.linked({ title: song.title, artists, friend: true });
 }
 
 async function filesOfMine(song) {

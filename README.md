@@ -2,7 +2,7 @@
 
 La extensión de archivos de la red de Splurifai: pide y entrega archivos de música entre dispositivos, los tuyos y los de tus amigos. Es un producto aparte de la app, que viene sin extensiones y nunca almacena, indexa ni transmite audio por su cuenta.
 
-- **Splurifai 0.7.0** · [código](splurifai/) · [archivo](repository/splurifai-0.7.0.splurifai) · firmante `9b631e404fc58a75a4ec08e7663c7dd0bb575f70f530a34a89b5e066ab620a97`
+- **Splurifai 0.8.0** · [código](splurifai/) · [archivo](repository/splurifai-0.8.0.splurifai) · firmante `9b631e404fc58a75a4ec08e7663c7dd0bb575f70f530a34a89b5e066ab620a97`
   Pide y entrega archivos de música entre dispositivos de la red de Splurifai: los tuyos y los de tus amigos. Sirve las carpetas de música que diste a tu extensión de archivos locales, sin salir de la red de Splurifai ni contactar ningún sitio, y cada oferta lleva el hash del archivo y el dispositivo que la da.
 
 ## Qué hace

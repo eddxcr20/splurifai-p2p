@@ -1,7 +1,7 @@
 {
   "id": "splurifai",
   "name": "Splurifai",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "apiVersion": 1,
   "requiresPaidAccount": false,
   "source": "https://github.com/eddxcr20/splurifai-p2p/tree/main/splurifai",
