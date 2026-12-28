@@ -54,6 +54,12 @@ async function audioFiles() {
   }
 }
 
+const MARKS = { friend: "shared", peda: "peda" };
+
+async function sharedWithPeda(song) {
+  return host.files.linked({ title: song.title, artists: song.artists ?? [], peda: true });
+}
+
 async function sharedWithFriends(song) {
   const artists = (song.artists ?? []).filter((artist) => normal(artist) !== "");
   if (artists.length === 0) return [];
@@ -78,13 +84,24 @@ async function hashOf(file) {
   return hash;
 }
 
-async function serveOffers(song, self, own) {
+function filesFor(song, relation) {
+  switch (relation) {
+    case "own":
+      return filesOfMine(song);
+    case "peda":
+      return sharedWithPeda(song);
+    default:
+      return sharedWithFriends(song);
+  }
+}
+
+async function serveOffers(song, self, relation) {
   if (typeof song?.title !== "string" || song.title.trim() === "") host.fail("unsupported", "Falta el título");
   const offers = [];
-  for (const file of own ? await filesOfMine(song) : await sharedWithFriends(song)) {
+  for (const file of await filesFor(song, relation)) {
     const [container, codec] = formatOf(file.path);
     const hash = await hashOf(file);
-    if (!own) await host.storage.set({ key: `shared:${hash}`, value: "friends" });
+    if (relation !== "own") await host.storage.set({ key: `${MARKS[relation]}:${hash}`, value: relation });
     offers.push({
       hash,
       container,
@@ -99,16 +116,16 @@ async function serveOffers(song, self, own) {
   return { offers };
 }
 
-async function heldFile(hash, own) {
+async function heldFile(hash, relation) {
   if (typeof hash !== "string" || !/^[0-9a-f]{64}$/.test(hash)) host.fail("notFound", "Hash desconocido");
-  if (!own && (await host.storage.get({ key: `shared:${hash}` })) === null) host.fail("notFound", "Hash desconocido");
+  if (relation !== "own" && (await host.storage.get({ key: `${MARKS[relation]}:${hash}` })) === null) host.fail("notFound", "Hash desconocido");
   const kept = await host.storage.get({ key: `file:${hash}` });
   if (kept === null) host.fail("notFound", "El dispositivo ya no tiene el archivo");
   return JSON.parse(kept);
 }
 
-async function serveOpen({ hash, start, end }, own) {
-  const file = await heldFile(hash, own);
+async function serveOpen({ hash, start, end }, relation) {
+  const file = await heldFile(hash, relation);
   if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end <= start || start >= file.size) {
     host.fail("unsupported", "Rango no válido");
   }
@@ -117,21 +134,22 @@ async function serveOpen({ hash, start, end }, own) {
   return { start, totalSize: file.size, data: read.toBase64() };
 }
 
-async function serveStatus({ hash }, own) {
-  await heldFile(hash, own);
+async function serveStatus({ hash }, relation) {
+  await heldFile(hash, relation);
   return { phase: "ready" };
 }
 
 async function serve({ from, payload }) {
   const { self, devices } = await host.peer.devices();
-  const own = devices.some((device) => device.key === from && device.account === "own");
+  const account = devices.find((device) => device.key === from)?.account;
+  const relation = account === "own" || account === "peda" ? account : "friend";
   switch (payload?.op) {
     case "offers":
-      return serveOffers(payload.song, self, own);
+      return serveOffers(payload.song, self, relation);
     case "open":
-      return serveOpen(payload, own);
+      return serveOpen(payload, relation);
     case "status":
-      return serveStatus(payload, own);
+      return serveStatus(payload, relation);
     default:
       return host.fail("unsupported", "Operación desconocida");
   }
