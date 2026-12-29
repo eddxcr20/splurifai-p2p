@@ -2,6 +2,7 @@ const AUDIO = /\.(mp3|flac|m4a|aac|ogg|oga|opus|wav|wma|aiff?|alac)$/i;
 const CHUNK = 512 * 1024;
 const MAX_OFFERS = 5;
 const DEVICE_SHARE = 0.8;
+const HASH_ATTEMPTS = 3;
 const FORMATS = {
   mp3: ["mp3", "mp3"],
   flac: ["flac", "flac"],
@@ -73,15 +74,35 @@ async function filesOfMine(song) {
   return [...byPlace.values()].slice(0, MAX_OFFERS);
 }
 
+function placeOf(file) {
+  return { folder: file.folder, path: file.path };
+}
+
+function unchanged(held, now) {
+  return held.size === now.size && held.modifiedAt === now.modifiedAt;
+}
+
+async function keptHash(place) {
+  const kept = await host.storage.get({ key: `hash:${place.folder}:${place.path}` });
+  return kept === null ? null : JSON.parse(kept);
+}
+
+async function hashSteady(place, before, attempts) {
+  const hash = await host.files.hash(place);
+  const after = await host.files.stat(place);
+  if (!unchanged(before, after)) return attempts > 1 ? hashSteady(place, after, attempts - 1) : null;
+  const held = { size: after.size, modifiedAt: after.modifiedAt, hash };
+  await host.storage.set({ key: `hash:${place.folder}:${place.path}`, value: JSON.stringify(held) });
+  await host.storage.set({ key: `file:${hash}`, value: JSON.stringify(place) });
+  return held;
+}
+
 async function hashOf(file) {
-  const key = `hash:${file.folder}:${file.path}`;
-  const kept = await host.storage.get({ key });
-  const known = kept === null ? null : JSON.parse(kept);
-  if (known !== null && known.size === file.size && known.modifiedAt === file.modifiedAt) return known.hash;
-  const hash = await host.files.hash({ folder: file.folder, path: file.path });
-  await host.storage.set({ key, value: JSON.stringify({ size: file.size, modifiedAt: file.modifiedAt, hash }) });
-  await host.storage.set({ key: `file:${hash}`, value: JSON.stringify({ folder: file.folder, path: file.path, size: file.size }) });
-  return hash;
+  const place = placeOf(file);
+  const known = await keptHash(place);
+  const now = await host.files.stat(place);
+  if (known !== null && unchanged(known, now)) return known;
+  return hashSteady(place, now, HASH_ATTEMPTS);
 }
 
 function filesFor(song, relation) {
@@ -100,13 +121,15 @@ async function serveOffers(song, self, relation) {
   const offers = [];
   for (const file of await filesFor(song, relation)) {
     const [container, codec] = formatOf(file.path);
-    const hash = await hashOf(file);
+    const held = await hashOf(file);
+    if (held === null) continue;
+    const { hash } = held;
     if (relation !== "own") await host.storage.set({ key: `${MARKS[relation]}:${hash}`, value: relation });
     offers.push({
       hash,
       container,
       codec,
-      size: file.size,
+      size: held.size,
       fileName: baseName(file.path),
       provider: self.key,
       metered: self.metered,
@@ -116,12 +139,23 @@ async function serveOffers(song, self, relation) {
   return { offers };
 }
 
+function gone() {
+  return host.fail("notFound", "El dispositivo ya no tiene el archivo");
+}
+
 async function heldFile(hash, relation) {
   if (typeof hash !== "string" || !/^[0-9a-f]{64}$/.test(hash)) host.fail("notFound", "Hash desconocido");
   if (relation !== "own" && (await host.storage.get({ key: `${MARKS[relation]}:${hash}` })) === null) host.fail("notFound", "Hash desconocido");
   const kept = await host.storage.get({ key: `file:${hash}` });
-  if (kept === null) host.fail("notFound", "El dispositivo ya no tiene el archivo");
-  return JSON.parse(kept);
+  if (kept === null) gone();
+  const place = placeOf(JSON.parse(kept));
+  const held = await keptHash(place);
+  if (held?.hash !== hash) gone();
+  return { ...place, size: held.size, modifiedAt: held.modifiedAt };
+}
+
+async function stillHeld(file) {
+  if (!unchanged(file, await host.files.stat(placeOf(file)))) gone();
 }
 
 async function serveOpen({ hash, start, end }, relation) {
@@ -130,12 +164,13 @@ async function serveOpen({ hash, start, end }, relation) {
     host.fail("unsupported", "Rango no válido");
   }
   const to = Math.min(end, file.size, start + CHUNK);
-  const read = await host.files.read({ folder: file.folder, path: file.path, offset: start, length: to - start });
+  const read = await host.files.read({ ...placeOf(file), offset: start, length: to - start });
+  await stillHeld(file);
   return { start, totalSize: file.size, data: read.toBase64() };
 }
 
 async function serveStatus({ hash }, relation) {
-  await heldFile(hash, relation);
+  await stillHeld(await heldFile(hash, relation));
   return { phase: "ready" };
 }
 
